@@ -1399,35 +1399,62 @@ export const salesDB = {
 
 // ─── Cuentas corrientes (libro inmutable; corrección = anular + nuevo) ─
 
+/**
+ * PostgREST devuelve como máximo 1000 filas. Sin paginar, el saldo del listado
+ * se arma con un recorte y deja de coincidir con la ficha.
+ */
+async function fetchAllPages<T>(
+  queryPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>,
+): Promise<T[]> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await queryPage(from, from + pageSize - 1);
+    if (error) throw error;
+    const rows = data ?? [];
+    all.push(...rows);
+    if (rows.length < pageSize) return all;
+  }
+}
+
 export const accountMovementsDB = {
   /** Movimientos del cliente (incluye anulados para el libro). */
   async getByCustomer(customerId: string): Promise<AccountMovement[]> {
-    const { data, error } = await supabase
-      .from('account_movements')
-      .select('*')
-      .eq('customer_id', customerId);
-    if (error) throw error;
-    return (data ?? []).map(mapAccountMovementFromDB).sort(orderAccountMovements);
+    const rows = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from('account_movements')
+        .select('*')
+        .eq('customer_id', customerId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    return rows.map(mapAccountMovementFromDB).sort(orderAccountMovements);
   },
 
   /** Movimientos del proveedor (incluye anulados para el libro). */
   async getBySupplier(supplierId: string): Promise<AccountMovement[]> {
-    const { data, error } = await supabase
-      .from('account_movements')
-      .select('*')
-      .eq('supplier_id', supplierId);
-    if (error) throw error;
-    return (data ?? []).map(mapAccountMovementFromDB).sort(orderAccountMovements);
+    const rows = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from('account_movements')
+        .select('*')
+        .eq('supplier_id', supplierId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    return rows.map(mapAccountMovementFromDB).sort(orderAccountMovements);
   },
 
   /** Solo vigentes (voided=false), para armar saldos de listados. */
   async getAllActive(): Promise<AccountMovement[]> {
-    const { data, error } = await supabase
-      .from('account_movements')
-      .select('*')
-      .eq('voided', false);
-    if (error) throw error;
-    return (data ?? []).map(mapAccountMovementFromDB).sort(orderAccountMovements);
+    const rows = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from('account_movements')
+        .select('*')
+        .eq('voided', false)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    return rows.map(mapAccountMovementFromDB).sort(orderAccountMovements);
   },
 
   /** Inserta un movimiento nuevo. Nunca actualizar debe/haber de uno existente. */
